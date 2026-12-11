@@ -52,6 +52,21 @@ def texture_page(base, texture):
     cv2.line(frame,(p[0]+4,p[1]),(q[0]+4,q[1]),(222,232,237),2,cv2.LINE_AA)
     return frame
 
+def soft_shadow(dst,x,y,width,jump):
+    """Blend a soft contact shadow with the page rather than painting a gray disc."""
+    px,py=proj(x,y+.07,.01)
+    radius=max(5,int(width*32)); spread=12
+    x0=max(0,int(px)-radius-spread); x1=min(W,int(px)+radius+spread+1)
+    y0=max(0,int(py)-20); y1=min(H,int(py)+21)
+    if x1<=x0 or y1<=y0: return
+    mask=np.zeros((y1-y0,x1-x0),np.uint8)
+    cv2.ellipse(mask,(int(px)-x0,int(py)-y0),(radius,6),0,0,360,255,-1,cv2.LINE_AA)
+    mask=cv2.GaussianBlur(mask,(0,0),sigmaX=7,sigmaY=4)
+    opacity=.24/(1+max(0.,jump)*.5)
+    a=mask[:,:,None].astype(np.float32)*(opacity/255.)
+    area=dst[y0:y1,x0:x1]
+    area[:]=(area*(1-a)+np.array([54,61,65],np.float32)*a).astype(np.uint8)
+
 def draw_card(dst,img,x,y,height,fold=1.,angle=0.,jump=0.,shadow=True,tab=True):
     ih,iw=img.shape[:2]; width=height*iw/ih*.85
     theta=max(.035,min(1.,fold))*math.pi/2
@@ -62,8 +77,7 @@ def draw_card(dst,img,x,y,height,fold=1.,angle=0.,jump=0.,shadow=True,tab=True):
         center=np.array(proj(x,y,0)); cs,sn=math.cos(angle),math.sin(angle)
         pts=(pts-center)@np.array([[cs,sn],[-sn,cs]])+center
     if shadow:
-        px,py=proj(x,y+.07,.01)
-        cv2.ellipse(dst,(int(px),int(py)),(max(3,int(width*32)),7),0,0,360,(120,138,143),-1,cv2.LINE_AA)
+        soft_shadow(dst,x,y,width,jump)
     if tab:
         p=np.array([proj(x-.14,y,.03),proj(x+.14,y,.03),proj(x,y+.30,.02)],np.int32)
         cv2.fillPoly(dst,[p],(214,229,235),cv2.LINE_AA); cv2.polylines(dst,[p],True,(155,177,185),1,cv2.LINE_AA)
@@ -124,6 +138,8 @@ class Book:
         self.cfg=json.loads(self.path.read_text(encoding='utf-8'))
         self.scenes=self.cfg['scenes']; self.fps=float(self.cfg.get('fps',24))
         if not self.scenes or self.fps<=0: raise ValueError('At least one scene and positive fps required')
+        for key in ('turn_seconds','camera_transition','wide_zoom','close_zoom','camera_smoothing'):
+            if key in self.cfg and float(self.cfg[key])<=0: raise ValueError(f'{key} must be positive')
         self.starts=[0.]
         for s in self.scenes:
             dur=float(s['duration'])
@@ -135,8 +151,33 @@ class Book:
         self.captions=[]
         for s in self.scenes:
             floor=self.read(s['floor'],False); self.floors.append(floor); self.pages.append(texture_page(base,floor))
-            self.captions.append(caption_image(s.get('caption',''),font) if s.get('caption') else None)
+            cues=s.get('captions')
+            if cues is None:
+                cues=[{'start':0.,'end':float(s['duration']),'text':s.get('caption','')}]
+            if not isinstance(cues,list): raise ValueError('Scene captions must be a list')
+            prepared=[]; last_end=0.
+            for cue in sorted(cues,key=lambda c:float(c['start'])):
+                start,end=float(cue['start']),float(cue['end'])
+                if start<0 or end<=start or end>float(s['duration']) or start<last_end:
+                    raise ValueError('Caption cues must be ordered, non-overlapping, and within scene duration')
+                value=cue.get('text','')
+                prepared.append((start,end,caption_image(value,font) if value else None)); last_end=end
+            self.captions.append(prepared)
+            ids=set()
             for obj in s.get('objects',[]):
+                oid=obj.get('id')
+                if oid and oid in ids: raise ValueError(f'Duplicate object id in scene: {oid}')
+                if oid: ids.add(oid)
+                last=-1.
+                for key in obj.get('keyframes',[]):
+                    at=float(key['t'])
+                    if at<0 or at>float(s['duration']) or at<=last:
+                        raise ValueError(f'Keyframe times for {oid or obj["image"]} must increase and stay within the scene')
+                    if 'height' in key and float(key['height'])<=0: raise ValueError('Keyframe height must be positive')
+                    last=at
+                for pose in obj.get('pose_keys',[]):
+                    if pose.get('pose') not in obj.get('poses',{}): raise ValueError(f'Undefined pose for {oid or obj["image"]}: {pose.get("pose")}')
+                    if not 0<=float(pose['t'])<float(s['duration']): raise ValueError('Pose time must be within the scene')
                 for name in set([obj['image']]+list(obj.get('poses',{}).values())): self.read(name,True)
         self.follow=self.cfg.get('follow','hero')
         times=np.arange(round(self.duration*self.fps)+1)/self.fps
@@ -193,7 +234,7 @@ class Book:
         cx=800+(target-800)*strength; cx=max(W/(2*zoom),min(W-W/(2*zoom),cx)); cy=float(self.cfg.get('camera_y',535))
         mat=np.float64([[zoom,0,W/2-zoom*cx],[0,zoom,470-zoom*cy]])
         frame=cv2.warpAffine(frame,mat,(W,H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
-        cap=self.captions[i]
+        cap=next((image for start,end,image in self.captions[i] if start<=local<end),None)
         if cap is not None:
             x=(W-cap.shape[1])//2; y=805
             cv2.rectangle(frame,(x-14,y+2),(x+cap.shape[1]+14,y+cap.shape[0]-2),(43,46,58),-1,cv2.LINE_AA); alpha_over(frame,cap,x,y)

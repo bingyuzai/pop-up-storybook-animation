@@ -13,6 +13,8 @@ python /path/to/skill/scripts/render_book.py project/story.json --output project
 
 Preview timestamps are seconds and JPEG previews show the 1600×900 internal render. The MP4 is encoded at `output_size`; the default is 1920×1080. **The renderer composes internally at 1600×900 and scales to the requested output**, so it is not native 1080p detail. It does not add audio if `audio` is absent. If a supplied audio file is shorter than the movie it pads silence and trims the output to the story duration. Mix music, dialogue and sound effects beforehand when the story requires them.
 
+For a first-pass visual audit, run `python /path/to/skill/scripts/review_story.py project/story.json --output-dir project/review`. The tool checks keyframe and pose references and creates contact sheets showing scene quarters, caption beats and both sides of page turns. It does not understand whether an interaction is convincing or whether an image contains an unwanted painted character: inspect the sheets and original floor art visually, then view the actual movie.
+
 For a dependency/animation smoke test only, use the deliberately simple vector-like placeholder demo. It is not an acceptable substitute for final generated story art:
 
 ```bash
@@ -41,7 +43,10 @@ Images and audio are paths relative to `story.json`; an absolute path also works
     {
       "duration": 8,
       "floor": "art/forest_floor.png",
-      "caption": "小邮差出发了。",
+      "captions": [
+        {"start": 0, "end": 3, "text": "小邮差收到一封信。"},
+        {"start": 3, "end": 8, "text": "出发！"}
+      ],
       "objects": [
         {"id": "tree", "image": "art/tree.png", "x": 2.6, "y": -1.2, "height": 3.0, "delay": 0.1},
         {
@@ -63,6 +68,10 @@ Images and audio are paths relative to `story.json`; an absolute path also works
 ```
 
 Each scene's `duration` is in seconds; total duration is their sum. Object positions are in book coordinates: x roughly −6 to +6 from left to right; y roughly −2.5 (back) to +2.5 (front), used for depth sorting; `height` is a paper-card size in the same conceptual units. Keyframe `t` values are local to the spread. `x`, `y`, `height`, `angle` (degrees), and `jump` (height above page) interpolate with smoothstep; omitted values inherit the previous keyframe and default to the object's initial values. Before the first keyframe its values apply; after the last they hold. `pose_keys` switch immediately to one of the `poses` entries; include enough poses and timed switches to communicate specific actions. `delay` and `rise` control staggered folding; optional `shadow` and `tab` default to true and can be disabled for airborne sprites. Objects with larger y draw over objects with smaller y. The scene is redrawn from its own assets after a page turn; use coordinated paths and staging to suggest continuity.
+
+`caption` remains a shorthand for one line across the entire scene. For storytelling, prefer `captions` with scene-local `start`, `end`, and `text`, timed to actions and reactions; cues must not overlap or extend past the scene. Gaps are allowed. When `captions` is present it takes precedence over `caption`. This prevents a punchline appearing before its action. Optional `review_times` is a list of scene-local seconds the contact-sheet tool should inspect in addition to its automatic samples.
+
+Each scene must use unique object IDs; keyframe times must increase strictly within the scene, referenced poses must exist, heights must be positive, and camera timing and zoom values must be positive. Ground contact shadows use a soft falloff and adjust with jump height; inspect them at the actual output size.
 
 `follow` names an object id present in each relevant scene. The position track is smoothed across page boundaries. The camera pulls out near page turns and pushes in during action; increase or decrease `close_zoom` deliberately after inspecting critical framing. `look_ahead` is an internal-pixel offset in the direction of motion; change its sign for a left-facing character. `camera_smoothing` and `camera_transition` are seconds; use positive values. Camera smoothing does not repair incorrect story timing or object interaction. The video is a single continuous raster shot with subtitles anchored to the screen, not a 3D camera in a modeled world.
 

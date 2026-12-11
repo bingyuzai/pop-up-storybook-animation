@@ -14,9 +14,11 @@
 
 - `SKILL.md`：故事设计、素材制作、场景编排与成片检查流程。
 - `references/asset-generation.md`：逐页素材清单、角色一致性、地面和独立透明景物的生成步骤、提示词模板，以及素材检查与配置映射。
+- `references/production-workflow.md`：从故事拆分、素材生成与检查、时间线编排、试片修正到最终验证的完整流程。
 - `scripts/render_book.py`：根据 JSON 配置、独立透明 PNG、页面地面插画和可选音轨，渲染翻页与平滑跟随镜头。
+- `scripts/review_story.py`：检查素材和时间线并生成动作、字幕与翻页采样图，仍需人工检查画面叙事与角色接触。
 - `scripts/make_smoke_demo.py`：生成用于验证环境的简单测试素材；正式影片应使用合适的插画素材。
 - `references/renderer.md`：配置格式、渲染命令、依赖和限制。
 - `references/case-study.md` 与 `references/case-code/`：刺猬邮差案例的经验和原始关键代码。
 
-渲染器使用 Python、NumPy、OpenCV、Pillow 和 imageio-ffmpeg。默认以 1600×900 合成，再输出 1920×1080、24 fps MP4。它是纸片式 2.5D 合成，不是物理模拟或真正的三维场景；图像素材、配音与音乐需要另外准备。原始案例代码用于参考，依赖原案例素材，不是独立运行入口。
+渲染器使用 Python、NumPy、OpenCV、Pillow 和 imageio-ffmpeg。默认以 1600×900 合成，再输出 1920×1080、24 fps MP4。它是纸片式 2.5D 合成，不是物理模拟或真正的三维场景；技能提供素材规划和生成提示词，实际图像须通过当前环境可用的图像生成工具生成，配音与音乐也需要单独准备。生成结果需要检查和修正，不能保证一次完美。原始案例代码用于参考，依赖原案例素材，不是独立运行入口。
