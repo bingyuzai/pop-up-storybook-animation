@@ -13,6 +13,7 @@
 ## 功能与结构
 
 - `SKILL.md`：故事设计、素材制作、场景编排与成片检查流程。
+- `references/asset-generation.md`：逐页素材清单、角色一致性、地面和独立透明景物的生成步骤、提示词模板，以及素材检查与配置映射。
 - `scripts/render_book.py`：根据 JSON 配置、独立透明 PNG、页面地面插画和可选音轨，渲染翻页与平滑跟随镜头。
 - `scripts/make_smoke_demo.py`：生成用于验证环境的简单测试素材；正式影片应使用合适的插画素材。
 - `references/renderer.md`：配置格式、渲染命令、依赖和限制。
