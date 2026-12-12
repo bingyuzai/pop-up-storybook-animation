@@ -106,53 +106,6 @@ def state_at(obj,t):
             return {k:a[k]+(b[k]-a[k])*u for k in initial}
     return complete[-1][1]
 
-def rig_value(part,t):
-    keys=part.get('keys',[]); value=float(part.get('angle',0))
-    if not keys: return value
-    if t<=float(keys[0]['t']): return float(keys[0]['angle'])
-    for a,b in zip(keys,keys[1:]):
-        if t<=float(b['t']):
-            u=ease((t-float(a['t']))/(float(b['t'])-float(a['t'])))
-            return float(a['angle'])+(float(b['angle'])-float(a['angle']))*u
-    return float(keys[-1]['angle'])
-
-def rig_image(book,rig,t):
-    """Compose independent paper parts in a hierarchical 2D joint rig."""
-    size=int(rig.get('resolution',512)); canvas=np.zeros((size,size,4),np.uint8)
-    transforms={}
-    for part in rig['parts']:
-        joint=np.asarray(part['joint'],np.float32)*size
-        parent=part.get('parent'); base=joint.copy(); parent_angle=0.
-        if parent:
-            parent_base,parent_pos,parent_angle=transforms[parent]
-            angle=math.radians(parent_angle); c,s=math.cos(angle),math.sin(angle)
-            delta=joint-parent_base
-            joint=parent_pos+np.array([c*delta[0]-s*delta[1],s*delta[0]+c*delta[1]])
-        angle=parent_angle+rig_value(part,t); transforms[part['id']]=(base,joint,angle)
-        src=book.read(part['image'],True); ih,iw=src.shape[:2]
-        w,h=(max(1,int(float(v)*size)) for v in part['size'])
-        anchor=np.array(part.get('anchor',[.5,.5]),np.float32)*[w,h]
-        c,s=math.cos(math.radians(angle)),math.sin(math.radians(angle))
-        m=np.array([[c*w/iw,-s*h/ih,joint[0]-c*anchor[0]+s*anchor[1]],
-                    [s*w/iw,c*h/ih,joint[1]-s*anchor[0]-c*anchor[1]]],np.float32)
-        layer=cv2.warpAffine(src,m,(size,size),flags=cv2.INTER_LINEAR)
-        a=layer[:,:,3:4].astype(np.float32)/255.; da=canvas[:,:,3:4].astype(np.float32)/255.
-        outa=a+da*(1-a); rgb=(layer[:,:,:3].astype(np.float32)*a+canvas[:,:,:3].astype(np.float32)*da*(1-a))/np.maximum(outa,1e-6)
-        canvas[:,:,:3]=np.clip(rgb,0,255).astype(np.uint8);canvas[:,:,3]=(outa[:,:,0]*255).astype(np.uint8)
-    return canvas
-
-def camera_at(keys,t,default):
-    complete=[]; current=default.copy()
-    for k in keys:
-        current=current.copy(); current.update({p:float(k[p]) for p in default if p in k})
-        complete.append((float(k['t']),current,bool(k.get('cut',False))))
-    if t<=complete[0][0]: return complete[0][1]
-    for (ta,a,_),(tb,b,cut) in zip(complete,complete[1:]):
-        if t<tb:
-            u=0. if cut else ease((t-ta)/(tb-ta))
-            return {k:a[k]+(b[k]-a[k])*u for k in default}
-    return complete[-1][1]
-
 def caption_image(text,font_path):
     if not text: return None
     try: font=ImageFont.truetype(str(font_path),36)
@@ -226,21 +179,6 @@ class Book:
                     if pose.get('pose') not in obj.get('poses',{}): raise ValueError(f'Undefined pose for {oid or obj["image"]}: {pose.get("pose")}')
                     if not 0<=float(pose['t'])<float(s['duration']): raise ValueError('Pose time must be within the scene')
                 for name in set([obj['image']]+list(obj.get('poses',{}).values())): self.read(name,True)
-                if 'rig' in obj:
-                    ids=set()
-                    for part in obj['rig']['parts']:
-                        if part['id'] in ids or (part.get('parent') and part['parent'] not in ids): raise ValueError('Rig parts must have unique ids and parents earlier in draw order')
-                        ids.add(part['id']); self.read(part['image'],True)
-                        if len(part['joint'])!=2 or len(part['size'])!=2 or any(float(x)<=0 for x in part['size']): raise ValueError('Invalid rig joint or size')
-                        last=-1.
-                        for key in part.get('keys',[]):
-                            if not last<float(key['t'])<=float(s['duration']): raise ValueError('Rig key times must increase within scene')
-                            last=float(key['t'])
-            last=-1.
-            for key in s.get('camera_keys',[]):
-                if not last<float(key['t'])<=float(s['duration']): raise ValueError('Camera key times must increase within scene')
-                if 'zoom' in key and float(key['zoom'])<=0: raise ValueError('Camera zoom must be positive')
-                last=float(key['t'])
         self.follow=self.cfg.get('follow','hero')
         times=np.arange(round(self.duration*self.fps)+1)/self.fps
         raw=[]
@@ -283,8 +221,7 @@ class Book:
             name=obj['image']
             for pose in sorted(obj.get('pose_keys',[]),key=lambda p:p['t']):
                 if local>=pose['t']: name=obj.get('poses',{}).get(pose['pose'],name)
-            image=rig_image(self,obj['rig'],local) if obj.get('rig') else self.read(name,True)
-            items.append((state['y'],obj,state,fold,image))
+            items.append((state['y'],obj,state,fold,self.read(name,True)))
         for _,obj,st,fold,image in sorted(items,key=lambda z:z[0]):
             draw_card(frame,image,st['x'],st['y'],st['height'],fold,math.radians(st['angle']),st['jump'],obj.get('shadow',True),obj.get('tab',True))
         for n,edge in enumerate(self.starts[1:-1]):
@@ -295,10 +232,6 @@ class Book:
         zoom=float(self.cfg.get('wide_zoom',1.14))+(float(self.cfg.get('close_zoom',1.53))-float(self.cfg.get('wide_zoom',1.14)))*strength
         idx=min(round(t*self.fps),len(self.track)-1); target=800+float(self.track[idx])*102+float(self.cfg.get('look_ahead',100))
         cx=800+(target-800)*strength; cx=max(W/(2*zoom),min(W-W/(2*zoom),cx)); cy=float(self.cfg.get('camera_y',535))
-        if s.get('camera_keys'):
-            shot=camera_at(s['camera_keys'],local,{'zoom':zoom,'cx':cx,'cy':cy})
-            zoom,cx,cy=shot['zoom'],shot['cx'],shot['cy']
-            cx=max(W/(2*zoom),min(W-W/(2*zoom),cx));cy=max(H/(2*zoom),min(H-H/(2*zoom),cy))
         mat=np.float64([[zoom,0,W/2-zoom*cx],[0,zoom,470-zoom*cy]])
         frame=cv2.warpAffine(frame,mat,(W,H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
         cap=next((image for start,end,image in self.captions[i] if start<=local<end),None)
