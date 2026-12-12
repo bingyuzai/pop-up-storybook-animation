@@ -17,6 +17,7 @@
 - `references/production-workflow.md`：从故事拆分、素材生成与检查、时间线编排、试片修正到最终验证的完整流程。
 - `scripts/render_book.py`：根据 JSON 配置、独立透明 PNG、页面地面插画和可选音轨，渲染翻页与平滑跟随镜头。
 - `scripts/review_story.py`：检查素材和时间线并生成动作、字幕与翻页采样图，仍需人工检查画面叙事与角色接触。
+- `scripts/extract_sprite_sheet.py`：从规则透明动作表中提取等尺寸 PNG，并可生成透明 GIF；需要人工检查角色完整性和动作连续性。
 - `scripts/make_smoke_demo.py`：生成用于验证环境的简单测试素材；正式影片应使用合适的插画素材。
 - `references/renderer.md`：配置格式、渲染命令、依赖和限制。
 - `references/case-study.md` 与 `references/case-code/`：刺猬邮差案例的经验和原始关键代码。

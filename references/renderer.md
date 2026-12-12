@@ -73,6 +73,10 @@ Each scene's `duration` is in seconds; total duration is their sum. Object posit
 
 Each scene must use unique object IDs; keyframe times must increase strictly within the scene, referenced poses must exist, heights must be positive, and camera timing and zoom values must be positive. Ground contact shadows use a soft falloff and adjust with jump height; inspect them at the actual output size.
 
+To prevent a sequence with matching canvas sizes from changing scale when the transparent silhouette changes, set `"preserve_canvas": true` on that object. The renderer then retains each image's full transparent rectangle; all pose images must have the same dimensions and registered subject position. Transparent padding affects the apparent size, so adjust `height` after previewing. Review movement and foot contact; preserving the canvas cannot repair pose drift or sliding.
+
+Optional scene-local `camera_keys` provide directed shots: e.g. `[{"t":0,"zoom":1.1,"cx":800,"cy":535},{"t":2,"zoom":2.1,"cx":750,"cy":500},{"t":5,"zoom":1.1,"cx":800,"cy":535}]`. `cx`, `cy` are coordinates in the 1600×900 pre-camera image. Values ease between keys, unless a destination key has `"cut":true`, which holds then cuts. Specify all three values in the first key to avoid relying on the changing automatic camera defaults. Return to a wide framing near page turns. Close shots are still cropped from the 1600×900 composite, so evaluate detail and framing at output size.
+
 `follow` names an object id present in each relevant scene. The position track is smoothed across page boundaries. The camera pulls out near page turns and pushes in during action; increase or decrease `close_zoom` deliberately after inspecting critical framing. `look_ahead` is an internal-pixel offset in the direction of motion; change its sign for a left-facing character. `camera_smoothing` and `camera_transition` are seconds; use positive values. Camera smoothing does not repair incorrect story timing or object interaction. The video is a single continuous raster shot with subtitles anchored to the screen, not a 3D camera in a modeled world.
 
 ## Production and verification

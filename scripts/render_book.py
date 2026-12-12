@@ -106,6 +106,18 @@ def state_at(obj,t):
             return {k:a[k]+(b[k]-a[k])*u for k in initial}
     return complete[-1][1]
 
+def camera_at(keys,t,default):
+    current=default.copy();complete=[]
+    for k in keys:
+        current=current.copy();current.update({p:float(k[p]) for p in default if p in k})
+        complete.append((float(k['t']),current,bool(k.get('cut',False))))
+    if t<=complete[0][0]:return complete[0][1]
+    for (ta,a,_),(tb,b,cut) in zip(complete,complete[1:]):
+        if t<tb:
+            u=0. if cut else ease((t-ta)/(tb-ta))
+            return {k:a[k]+(b[k]-a[k])*u for k in default}
+    return complete[-1][1]
+
 def caption_image(text,font_path):
     if not text: return None
     try: font=ImageFont.truetype(str(font_path),36)
@@ -163,6 +175,12 @@ class Book:
                 value=cue.get('text','')
                 prepared.append((start,end,caption_image(value,font) if value else None)); last_end=end
             self.captions.append(prepared)
+            last=-1.
+            for key in s.get('camera_keys',[]):
+                at=float(key['t'])
+                if not last<at<=float(s['duration']): raise ValueError('Camera key times must increase within scene')
+                if 'zoom' in key and float(key['zoom'])<=0: raise ValueError('Camera zoom must be positive')
+                last=at
             ids=set()
             for obj in s.get('objects',[]):
                 oid=obj.get('id')
@@ -190,8 +208,8 @@ class Book:
         grid=np.arange(-n,n+1,dtype=np.float32); kernel=np.exp(-.5*(grid/sigma)**2); kernel/=kernel.sum()
         self.track=np.convolve(np.pad(np.array(raw,np.float32),(n,n),mode='edge'),kernel,mode='valid')
 
-    def read(self,name,alpha):
-        p=(self.root/name).resolve(); key=(str(p),alpha)
+    def read(self,name,alpha,trim=True):
+        p=(self.root/name).resolve(); key=(str(p),alpha,trim)
         if key in self.images: return self.images[key]
         img=cv2.imread(str(p),cv2.IMREAD_UNCHANGED if alpha else cv2.IMREAD_COLOR)
         if img is None: raise ValueError(f'Cannot read image: {p}')
@@ -201,7 +219,7 @@ class Book:
             if cutoff: img[:,:,3]=np.where(img[:,:,3]<cutoff,0,img[:,:,3]).astype(np.uint8)
             yy,xx=np.where(img[:,:,3]>8)
             if not len(xx): raise ValueError(f'Empty transparent image: {p}')
-            img=img[yy.min():yy.max()+1,xx.min():xx.max()+1]
+            if trim: img=img[yy.min():yy.max()+1,xx.min():xx.max()+1]
             h,w=img.shape[:2]
             if max(w,h)>900:
                 scale=900/max(w,h); img=cv2.resize(img,(round(w*scale),round(h*scale)),interpolation=cv2.INTER_AREA)
@@ -221,7 +239,7 @@ class Book:
             name=obj['image']
             for pose in sorted(obj.get('pose_keys',[]),key=lambda p:p['t']):
                 if local>=pose['t']: name=obj.get('poses',{}).get(pose['pose'],name)
-            items.append((state['y'],obj,state,fold,self.read(name,True)))
+            items.append((state['y'],obj,state,fold,self.read(name,True,trim=not obj.get('preserve_canvas',False))))
         for _,obj,st,fold,image in sorted(items,key=lambda z:z[0]):
             draw_card(frame,image,st['x'],st['y'],st['height'],fold,math.radians(st['angle']),st['jump'],obj.get('shadow',True),obj.get('tab',True))
         for n,edge in enumerate(self.starts[1:-1]):
@@ -232,6 +250,10 @@ class Book:
         zoom=float(self.cfg.get('wide_zoom',1.14))+(float(self.cfg.get('close_zoom',1.53))-float(self.cfg.get('wide_zoom',1.14)))*strength
         idx=min(round(t*self.fps),len(self.track)-1); target=800+float(self.track[idx])*102+float(self.cfg.get('look_ahead',100))
         cx=800+(target-800)*strength; cx=max(W/(2*zoom),min(W-W/(2*zoom),cx)); cy=float(self.cfg.get('camera_y',535))
+        if s.get('camera_keys'):
+            shot=camera_at(s['camera_keys'],local,{'zoom':zoom,'cx':cx,'cy':cy})
+            zoom,cx,cy=shot['zoom'],shot['cx'],shot['cy']
+            cx=max(W/(2*zoom),min(W-W/(2*zoom),cx));cy=max(H/(2*zoom),min(H-H/(2*zoom),cy))
         mat=np.float64([[zoom,0,W/2-zoom*cx],[0,zoom,470-zoom*cy]])
         frame=cv2.warpAffine(frame,mat,(W,H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
         cap=next((image for start,end,image in self.captions[i] if start<=local<end),None)
