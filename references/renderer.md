@@ -75,6 +75,31 @@ Each scene must use unique object IDs; keyframe times must increase strictly wit
 
 `follow` names an object id present in each relevant scene. The position track is smoothed across page boundaries. The camera pulls out near page turns and pushes in during action; increase or decrease `close_zoom` deliberately after inspecting critical framing. `look_ahead` is an internal-pixel offset in the direction of motion; change its sign for a left-facing character. `camera_smoothing` and `camera_transition` are seconds; use positive values. Camera smoothing does not repair incorrect story timing or object interaction. The video is a single continuous raster shot with subtitles anchored to the screen, not a 3D camera in a modeled world.
 
+### Optional directed shots and paper-puppet joints
+
+For narrative shot planning, entry/interior continuity and asset preparation see [acting-and-shots.md](acting-and-shots.md). A scene may override the automatic camera using ordered scene-local `camera_keys`. Coordinates `cx` and `cy` are in the 1600×900 pre-camera image, and `zoom` is a positive scale. Missing fields inherit from the preceding key (or automatic camera at the current time for the first key). Values ease between keys. `"cut": true` on the destination key holds the previous framing until that key and then cuts; otherwise motion eases. Explicitly key a wide view around page turns. Example:
+
+```json
+"camera_keys": [
+  {"t": 0, "zoom": 1.15, "cx": 800, "cy": 535},
+  {"t": 2, "zoom": 2.1, "cx": 720, "cy": 500},
+  {"t": 4, "zoom": 3.5, "cx": 900, "cy": 515, "cut": true},
+  {"t": 7, "zoom": 1.15, "cx": 800, "cy": 535}
+]
+```
+
+An object can additionally have `rig`, which replaces its full-image pose while active. `image` remains required as a fallback and for legacy tools. `parts` are drawn in listed order; each parent must appear before its child. Joint, anchor and size coordinates are fractions of the square rig canvas. The joint is the pivot position in the unrotated rig, while anchor is the pivot position within the trimmed part image; size is width and height relative to the rig canvas. Rotation angles are degrees, clockwise in image coordinates. Child transforms inherit their parent's rotation. Angle keys must have increasing scene-local times. Example:
+
+```json
+"rig": {"resolution": 512, "parts": [
+  {"id":"body", "image":"art/body.png", "joint":[0.5,0.45], "anchor":[0.5,0.5], "size":[0.7,0.8]},
+  {"id":"arm", "parent":"body", "image":"art/arm.png", "joint":[0.6,0.55], "anchor":[0.1,0.1], "size":[0.3,0.2],
+   "keys":[{"t":0,"angle":-15},{"t":1,"angle":15},{"t":2,"angle":-15}]}
+]}
+```
+
+This is a rigid paper-cut hierarchy, not mesh deformation, inverse kinematics or 3D. Parts need matching scale, overlapping joints and appropriate layer order; parent-first drawing restricts layering. The square canvas is projected as a single card and therefore requires adequate transparent padding. Use full-pose objects where expressions or complex motions are better represented by separate drawings. The renderer does not automatically switch between a rig and `pose_keys` within one object.
+
 ## Production and verification
 
 - Before full rendering, check the scene composition and identity at several action moments, before and during each page turn, and at the ending. Check that a fish actually reaches the net, a letter reaches the recipient, and vehicles face their travel direction. Use image assets generated separately for objects that must move independently.
